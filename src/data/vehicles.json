@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "vehicles": [
+    {
+      "id": "sparrow",
+      "name": "Sparrow Hatch",
+      "kind": "car",
+      "description": "Rio's starter hatchback. Light, forgiving, front-wheel drive.",
+      "price": 0,
+      "unlockAfterMission": 0,
+      "drive": "fwd",
+      "massKg": 1150,
+      "topSpeedKmh": 182,
+      "zeroTo100s": 8.8,
+      "reverseTopKmh": 32,
+      "brakeDecel": 9.5,
+      "grip": 1.9,
+      "sideGrip": 1.0,
+      "handbrakeGripScale": 0.5,
+      "maxSteerDeg": 34,
+      "steerFalloffKmh": 95,
+      "steerRate": 3.2,
+      "downforce": 0.25,
+      "dragCoeff": 0.42,
+      "model": {
+        "url": "assets/models/kenney-car-kit/hatchback-sports.glb",
+        "scale": 1.45,
+        "wheelNodes": [
+          "wheel-front-left",
+          "wheel-front-right",
+          "wheel-back-left",
+          "wheel-back-right"
+        ],
+        "hoodCam": [
+          0,
+          1.78,
+          0.75
+        ]
+      },
+      "chassis": {
+        "halfExtents": [
+          0.92,
+          0.36,
+          2.0
+        ],
+        "centerY": 0.78,
+        "comY": 0.45
+      },
+      "wheels": {
+        "radius": 0.435,
+        "halfTrack": 0.6,
+        "frontZ": 1.17,
+        "rearZ": -1.17,
+        "restLength": 0.32,
+        "stiffness": 32,
+        "compression": 3.4,
+        "relaxation": 5.2,
+        "maxTravel": 0.25
+      },
+      "sound": {
+        "engine": "inline4_small"
+      }
+    },
+    {
+      "id": "vanta",
+      "name": "Vanta V12",
+      "kind": "car",
+      "description": "Low wedge supercar with a naturally aspirated V12. All-wheel drive, savage launch.",
+      "price": 50000,
+      "unlockAfterMission": 9,
+      "drive": "awd",
+      "massKg": 1550,
+      "topSpeedKmh": 330,
+      "zeroTo100s": 2.9,
+      "reverseTopKmh": 40,
+      "brakeDecel": 13,
+      "grip": 2.6,
+      "sideGrip": 1.15,
+      "handbrakeGripScale": 0.5,
+      "maxSteerDeg": 30,
+      "steerFalloffKmh": 120,
+      "steerRate": 3.0,
+      "downforce": 1.2,
+      "dragCoeff": 0.36,
+      "model": {
+        "url": "procedural:wedge",
+        "scale": 1,
+        "paint": "#ff6512",
+        "hoodCam": [
+          0,
+          1.3,
+          0.45
+        ],
+        "wheelNodes": [
+          "wheel-front-left",
+          "wheel-front-right",
+          "wheel-back-left",
+          "wheel-back-right"
+        ]
+      },
+      "chassis": {
+        "halfExtents": [
+          0.98,
+          0.3,
+          2.25
+        ],
+        "centerY": 0.58,
+        "comY": 0.36
+      },
+      "wheels": {
+        "radius": 0.36,
+        "halfTrack": 0.84,
+        "frontZ": 1.4,
+        "rearZ": -1.34,
+        "restLength": 0.2,
+        "stiffness": 48,
+        "compression": 4.2,
+        "relaxation": 6.2,
+        "maxTravel": 0.14
+      },
+      "sound": {
+        "engine": "v12"
+      }
+    }
+  ]
+}
