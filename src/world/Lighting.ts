@@ -42,6 +42,16 @@ export class Lighting {
     this.scene.backgroundIntensity = 1.0;
   }
 
+  /** Grey, rainy sky: weaker sun, closer grey haze, dimmer sky. Call after applyEnvironment. */
+  setOvercast(): void {
+    this.sun.intensity = 1.3;
+    this.sun.color.set(0xdfe6ee);
+    this.hemi.intensity = 0.45;
+    this.scene.fog = new THREE.Fog(0x8d97a3, 60, 900);
+    this.scene.environmentIntensity = 0.55;
+    this.scene.backgroundIntensity = 0.42;
+  }
+
   /** Keep the shadow frustum centred on the player, snapped to shadow-map texels to stop shimmering. */
   follow(focus: THREE.Vector3): void {
     const snap = (v: number) => Math.round(v / this.texel) * this.texel;

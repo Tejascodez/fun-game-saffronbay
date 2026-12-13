@@ -9,6 +9,11 @@ import { EngineSound } from '../audio/EngineSound';
 import { audioBus, isMuted, setMuted } from '../audio/AudioBus';
 import { profile } from '../game/Profile';
 import { applyUpgrades } from '../game/Upgrades';
+import type { LevelDef } from '../race/Levels';
+import { withGrip } from '../race/Race';
+import { RaceSession } from '../race/RaceSession';
+import { defaultPaint } from '../vehicles/CarPaint';
+import { LAYOUTS } from '../world/TrackLayouts';
 import { loadVehicleTable } from '../vehicles/VehicleStats';
 import { crowdUniforms } from '../world/Crowd';
 import { Lighting } from '../world/Lighting';
@@ -56,6 +61,16 @@ export interface DebugHook {
   leanPreview(v: number | null): void;
   /** Current merged drive input (keyboard, gamepad, touch). */
   drive(): { throttle: number; brake: number; steer: number };
+  /** Race mode only (null in free drive). */
+  race(): {
+    level: number; phase: string; time: number; place: number; field: number; lap: number; laps: number;
+    progress: number; finished: boolean; paused: boolean; resultsShown: boolean; collisions: number; overtakes: number;
+    standings: { place: number; name: string; progress: number; finished: boolean; speedKmh: number; traffic: boolean }[];
+    /** World positions of obstacles and boost pads. */
+    features: { obstacles: [number, number][]; boosts: [number, number][] };
+  } | null;
+  /** Race mode: let the AI drive the player's car (tests), with optional physics fast-forward. */
+  autopilot(on: boolean, warp?: number): void;
 }
 
 export class Game {
@@ -72,6 +87,8 @@ export class Game {
   private track!: TestTrack;
   private car!: Car;
   private engine!: EngineSound;
+  /** Present in race mode. */
+  private session: RaceSession | null = null;
   /** Seconds until the profile is next saved. */
   private saveIn = 3;
   private clock = new THREE.Timer();
@@ -80,10 +97,15 @@ export class Game {
   private fpsFrames = 0;
   private fpsTime = 0;
   inspectView: { angleDeg: number; distance: number; height: number } | null = null;
+  /** The inspect view was set from the debug hook (keep it). */
+  private debugInspect = false;
   freeCamView: { pos: [number, number, number]; look: [number, number, number] } | null = null;
   hypeOverride: number | null = null;
 
-  constructor(canvas: HTMLCanvasElement, private hudRoot: HTMLElement, quality: QualitySettings, onProgress: (f: number, label: string) => void, private carId = 'vanta', private paint?: string) {
+  constructor(
+    canvas: HTMLCanvasElement, private hudRoot: HTMLElement, quality: QualitySettings, onProgress: (f: number, label: string) => void,
+    private carId = 'vanta', private paint?: string, private level?: LevelDef,
+  ) {
     this.renderer = new Renderer(canvas, this.scene, quality);
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = this.step.step;
@@ -97,10 +119,13 @@ export class Game {
     const carId = this.carId;
     const base = table.get(carId) ?? table.get('vanta');
     if (!base) throw new Error(`Vehicle "${carId}" missing from vehicles.json`);
-    // Garage upgrades change the physics stats this run drives with.
-    const stats = applyUpgrades(base, profile().levels(base.id));
+    // Garage upgrades change the physics stats this run drives with (and wet races cut grip).
+    const level = this.level;
+    const stats = withGrip(applyUpgrades(base, profile().levels(base.id)), level?.grip ?? 1);
 
-    this.track = new TestTrack(this.world);
+    this.track = new TestTrack(this.world, level ? {
+      points: LAYOUTS[level.layout].points, width: level.width, freeDrive: false, wet: level.wet,
+    } : {});
     this.track.treeBudget = this.renderer.quality.trees;
     const [hdr, carModel] = await Promise.all([
       this.assets.hdri('assets/hdri/kloofendal_48d_partly_cloudy_puresky_2k.hdr'),
@@ -108,6 +133,7 @@ export class Game {
       this.track.build(this.assets, this.renderer.maxAnisotropy),
     ]);
     this.lighting.applyEnvironment(this.renderer.renderer, hdr);
+    if (level?.wet) this.lighting.setOvercast();
     this.scene.add(this.track.group);
 
     if (stats.model.hoodCam) this.chase.hoodOffset.fromArray(stats.model.hoodCam);
@@ -121,6 +147,15 @@ export class Game {
     if (isMobileDevice() || new URLSearchParams(location.search).get('touch') === '1') {
       document.body.classList.add('is-touch');
       this.input.touch = new TouchControls(this.hudRoot, (a) => this.input.trigger(a)).drive;
+    }
+    if (level) {
+      this.session = await RaceSession.create(level, {
+        world: this.world, scene: this.scene, track: this.track, assets: this.assets, hudRoot: this.hudRoot,
+        hud: this.hud, minimap: this.minimap, playerCar: this.car, playerColor: this.paint ?? defaultPaint(base),
+        playerBase: withGrip(base, 1), table,
+        navigate: (to) => this.navigate(to),
+        snapCamera: () => this.chase.snap(),
+      });
     }
     this.exposeDebug();
     // Compile shaders up front to avoid a hitch on the first frame.
@@ -142,11 +177,18 @@ export class Game {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.input.poll();
 
+    const session = this.session;
+    if (session && this.input.pressed('pause')) session.handlePause();
     if (this.input.pressed('camera')) this.hud.toast(CAMERA_LABELS[this.chase.cycle()]);
     if (this.input.pressed('reset')) {
-      this.car.reset();
-      this.chase.snap();
-      this.hud.toast('Reset');
+      if (session) {
+        // In a race, R puts you back on the road facing the right way.
+        if (session.resetPlayer()) this.hud.toast('Reset');
+      } else {
+        this.car.reset();
+        this.chase.snap();
+        this.hud.toast('Reset');
+      }
     }
     if (this.input.pressed('map')) this.minimap.toggle();
     if (this.input.pressed('mute')) {
@@ -155,15 +197,25 @@ export class Game {
     }
     if (this.input.pressed('enterExit')) this.hud.toast('On-foot arrives in phase 6');
 
-    const { steps, alpha } = this.step.advance(dt);
-    for (let i = 0; i < steps; i++) {
-      this.car.fixedUpdate(this.step.step, this.input.drive);
-      this.world.step();
-      this.car.snapshot();
+    const paused = session?.paused ?? false;
+    const { steps, alpha } = this.step.advance(paused ? 0 : dt * (session?.timeScale ?? 1));
+    const total = steps * (session?.warp ?? 1);
+    for (let i = 0; i < total; i++) {
+      if (session) {
+        session.fixedStep(this.step.step, this.input.drive);
+      } else {
+        this.car.fixedUpdate(this.step.step, this.input.drive);
+        this.world.step();
+        this.car.snapshot();
+      }
       this.simTime += this.step.step;
     }
 
     this.car.render(alpha);
+    session?.frame(dt, alpha, this.renderer.camera, this.simTime);
+    // Slow orbit around the car while the results are up.
+    if (session?.orbit != null && !this.freeCamView) this.inspectView = { angleDeg: 150 + session.orbit, distance: 8.5, height: 2.4 };
+    else if (session && this.inspectView && session.orbit === null && !this.debugInspect) this.inspectView = null;
     this.track.syncCones();
     crowdUniforms.uTime.value = this.simTime;
     crowdUniforms.uPlayer.value.copy(this.car.object.position);
@@ -187,7 +239,10 @@ export class Game {
 
     const fwd = this.car.forwardSpeed();
     this.reward(dt, fwd);
-    this.engine.update(dt, fwd, this.input.drive.throttle, this.car.command.gear === 'R');
+    // In a race the car may be driving itself (after the line); sound follows the pedal it got.
+    // On the grid it's held still, but the player can still rev.
+    const throttle = !session || session.race.phase === 'countdown' ? this.input.drive.throttle : this.car.throttle;
+    this.engine.update(dt, fwd, paused ? 0 : throttle, this.car.command.gear === 'R');
     this.hud.update(dt, msToKmh(fwd), this.engine.gearLabel);
     const p = this.car.object.position;
     const f = this.car.forward(tmpFwd);
@@ -214,6 +269,24 @@ export class Game {
       this.saveIn = 3;
       prof.save();
     }
+  }
+
+  /** Leave the race for another screen (full reload keeps world teardown simple). */
+  private navigate(to: { race?: number; levels?: boolean; garage?: boolean }): void {
+    profile().save();
+    const params = new URLSearchParams(location.search);
+    for (const k of ['race', 'levels', 'car', 'paint']) params.delete(k);
+    if (to.race !== undefined) {
+      params.set('race', String(to.race));
+      params.set('car', this.carId);
+      if (this.paint) params.set('paint', this.paint);
+    } else if (to.levels) {
+      params.set('levels', '1');
+      params.set('car', this.carId);
+      if (this.paint) params.set('paint', this.paint);
+    }
+    const q = params.toString();
+    location.href = `${location.pathname}${q ? `?${q}` : ''}`;
   }
 
   private updateFps(dt: number): void {
@@ -253,9 +326,25 @@ export class Game {
       freeCam: (c) => { g.freeCamView = c; },
       hype: (v) => { g.hypeOverride = v; },
       standCenter: (i) => { const s = g.track.stands?.placed[i]; return s ? [s.center.x, s.center.y, s.center.z] : null; },
-      inspect: (view) => { g.inspectView = view; g.chase.snap(); },
+      inspect: (view) => { g.inspectView = view; g.debugInspect = view !== null; g.chase.snap(); },
       leanPreview: (v) => { g.car.leanPreview = v; },
       drive: () => ({ ...g.input.drive }),
+      race: () => {
+        const s = g.session;
+        if (!s) return null;
+        const r = s.race;
+        return {
+          level: s.level.id, phase: r.phase, time: r.time, place: r.player.place, field: r.field.length, lap: r.playerLap(), laps: s.level.laps,
+          progress: r.player.progress, finished: r.player.finished, paused: s.paused, resultsShown: !!document.querySelector('.race-results.show-card'),
+          collisions: r.player.collisions, overtakes: r.overtakes,
+          standings: r.racers.map((x) => ({ place: x.place, name: x.name, progress: x.progress, finished: x.finished, speedKmh: msToKmh(x.car.forwardSpeed()), traffic: x.traffic })),
+          features: {
+            obstacles: r.obstacles.map((o) => { const p = r.path.pointAt(o.s, o.lateral); return [p.x, p.z] as [number, number]; }),
+            boosts: r.boosts.map((b) => { const p = r.path.pointAt(b.s + b.length / 2, b.lateral); return [p.x, p.z] as [number, number]; }),
+          },
+        };
+      },
+      autopilot: (on, warp = 1) => { g.session?.setAutopilot(on); if (g.session) g.session.warp = Math.max(1, Math.min(8, Math.round(warp))); },
     };
     (window as unknown as { __saffron: DebugHook }).__saffron = hook;
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Profile, STARTING_COINS, levelFromXp, xpForLevel } from '../src/game/Profile';
+import { isUnlocked, starsFor } from '../src/game/RaceProgress';
 import { MAX_UPGRADE, STAT_KEYS, UPGRADE_COSTS, applyUpgrades, statPercent } from '../src/game/Upgrades';
 import { loadVehicleTable, validateVehicle } from '../src/vehicles/VehicleStats';
 
@@ -90,5 +91,57 @@ describe('profile', () => {
     const st = memoryStorage();
     st.setItem('saffron-bay:profile', '{nope');
     expect(new Profile(st).data.coins).toBe(STARTING_COINS);
+  });
+});
+
+describe('race progress', () => {
+  it('starts with only level 1 open', () => {
+    const p = new Profile(memoryStorage());
+    expect(p.data.race.unlocked).toBe(1);
+    expect(isUnlocked(p.data.race, 1)).toBe(true);
+    expect(isUnlocked(p.data.race, 2)).toBe(false);
+  });
+
+  it('stars: finish = 1, top 3 = 2, win = 3, DNF = 0', () => {
+    expect(starsFor(1, true)).toBe(3);
+    expect(starsFor(3, true)).toBe(2);
+    expect(starsFor(4, true)).toBe(1);
+    expect(starsFor(1, false)).toBe(0);
+  });
+
+  it('finishing unlocks the next level, keeps best stars and times, pays a prize, and saves', () => {
+    const store = memoryStorage();
+    const p = new Profile(store);
+    const coins = p.data.coins;
+    const a = p.recordRace(1, 4, true, 120);
+    expect(a.unlockedLevel).toBe(2);
+    expect(a.stars).toBe(1);
+    expect(p.data.coins).toBe(coins + a.prize);
+    const b = p.recordRace(1, 1, true, 130);
+    expect(b.stars).toBe(3);
+    expect(b.unlockedLevel).toBeNull();
+    expect(b.newBest).toBe(false);
+    p.recordRace(1, 5, true, 110);
+    expect(p.data.race.stars['1']).toBe(3); // worse result doesn't lower stars
+    expect(p.data.race.best['1']).toBe(110);
+    // Persisted and reloaded.
+    const again = new Profile(store);
+    expect(again.data.race).toEqual(p.data.race);
+  });
+
+  it('a wrecked / unfinished race unlocks nothing', () => {
+    const p = new Profile(memoryStorage());
+    const o = p.recordRace(1, 4, false, 50);
+    expect(o.unlockedLevel).toBeNull();
+    expect(o.prize).toBe(0);
+    expect(p.data.race.unlocked).toBe(1);
+  });
+
+  it('old saves without race data load with defaults; bad values are cleaned', () => {
+    const store = memoryStorage();
+    store.setItem('saffron-bay:profile', JSON.stringify({ coins: 42, xp: 0, car: 'sparrow', paints: {}, upgrades: {} }));
+    expect(new Profile(store).data.race).toEqual({ unlocked: 1, stars: {}, best: {} });
+    store.setItem('saffron-bay:profile', JSON.stringify({ coins: 42, race: { unlocked: 99, stars: { 1: 7 }, best: { 1: -3 } } }));
+    expect(new Profile(store).data.race).toEqual({ unlocked: 10, stars: { 1: 3 }, best: {} });
   });
 });

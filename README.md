@@ -19,11 +19,35 @@ The game opens in the **garage**: a night-city showroom with the selected vehicl
 - Top bar: your level/XP and coins. You start with 5,000 coins and earn 1 coin per 10 m driven (and 1 XP per 5 m).
 - **+** next to a stat spends coins to upgrade it (5 levels each: 800 → 6,000 coins). Upgrades really change the physics: Speed raises top speed, Acceleration cuts the 0–100 time, Handling adds cornering grip and steering speed, Road Grip adds tyre grip.
 - Progress is saved in the browser (localStorage key `saffron-bay:profile`). Paint options live in each vehicle's `colors` list in `src/data/vehicles.json`.
+- **Race** (or the R key) opens the level select for race mode. **Play** (Enter) is free drive, unchanged.
+
+## Race mode
+
+Ten levels raced against 3–5 AI opponents. Each bot is a real physics car on the same Rapier controller as yours, driven by `src/ai/AiDriver.ts` through the same inputs a player uses (throttle, brake, steer). Bots follow a racing line, brake for corners, overtake, block, dodge obstacles and use boost pads. Every car collides with every other. Each bot has a personality (aggressive, balanced, defensive or competitive) and a skill level that rises with the level. Bot cars take their performance from the vehicle you pick (before upgrades), so a race is about driving rather than car choice. Upgrades give you the edge.
+
+| # | Level | Challenge |
+|---|---|---|
+| 1 | Rookie Run | 3 easy bots, wide track |
+| 2 | Speed Rush | long, fast harbour circuit |
+| 3 | Traffic Chaos | 5 bots plus 4 slow traffic vehicles, bikes if you ride one (not ranked) |
+| 4 | Sharp Corners | narrow track with hairpins |
+| 5 | Obstacle Course | barriers and tyre stacks on the road |
+| 6 | Rival Challenge | 3 laps against **Razor**, a faster rival |
+| 7 | Slippery Roads | rain, wet asphalt, ~60% grip |
+| 8 | Turbo Madness | boost pads on a long Grand Prix circuit |
+| 9 | Survival Race | obstacles, and 5 heavy hits wreck you |
+| 10 | Championship | 3 laps, narrow, fastest bots, obstacles and boosts |
+
+- **HUD**: position (e.g. 2/5), lap, race time, best lap, and a live leaderboard (place, colour, name, lap and progress) taken from each car's real progress round the track. Name tags float over bots, and the minimap shows every car.
+- **Finishing**: finish 1st for slow motion, confetti, fireworks, a trophy and a fanfare. Every finish shows results: place, time, best lap, distance, overtakes, collisions, prize coins and stars. From there: **Next level**, **Retry**, **Level select** or **Garage**.
+- **Progress**: finishing a level unlocks the next. Stars: ★ finish, ★★ top 3, ★★★ 1st. Unlocks, stars and best times are saved in the profile, and any unlocked level can be replayed.
+- **Race keys**: Esc / P pause, R puts you back on the track. On the results screen: Enter = next, R = retry, L = level select.
 
 URL options for now (settings menu and garage come later):
 - `?quality=low|medium|high|ultra` (default `high` on desktop, `low` on phones). Whatever the preset, the render resolution drops automatically when the frame rate falls under ~50 fps and climbs back when there is headroom.
 - `?touch=1` shows the on-screen touch controls on a desktop (they appear automatically on phones and tablets)
 - `?car=vanta|sparrow|kestrel|tempest|nomad|dune` skips the start screen and drives that car straight away (the test scripts use this); add `&paint=%231f6bff` to set its colour
+- `?race=N&car=…` starts level N directly (if unlocked; otherwise opens the level select). `?levels=1&car=…` opens the level select.
 
 ## Scripts
 
@@ -36,6 +60,7 @@ URL options for now (settings menu and garage come later):
 | `node scripts/inspect.mjs` | With `npm run preview` running: renders the car from 4 angles into `screenshots/car-*.png` |
 | `node scripts/crowd.mjs` | With preview running: crowd close-ups, calm vs hyped |
 | `npm run smoke` | Builds must exist first. Launches headless Chromium, drives the car with simulated keys, checks behaviour, saves screenshots to `screenshots/` |
+| `node scripts/race-smoke.mjs` | Builds must exist first. Race mode end to end: grid, leaderboard, pause, an autopiloted race to the finish, unlock + stars, results, retry, level select |
 
 First time running the smoke test: `npx playwright install chromium`.
 
@@ -49,6 +74,7 @@ First time running the smoke test: `npx playwright install chromium`.
 | Handbrake | Space | A |
 | Camera (chase → far → hood) | C | Y |
 | Reset car | R | Back/View |
+| Pause (races) | Esc / P | Start |
 | Enter / exit vehicle | E (not yet — phase 6) | B |
 | Expand / shrink map (or click it) | M | D-pad ↓ |
 | Engine sound on / off | V | X |
@@ -65,13 +91,14 @@ src/
     models/   procedural vehicle models (Vanta V12 wedge supercar; Kestrel RR, Nomad 900, Dune Rally 450 bikes)
   world/      test track, grandstands, instanced crowd (shader-animated, LOD), lighting
   audio/      engine synth (AudioWorklet), sound gearbox, engine profiles, shared audio output + mute
-  game/       player profile (coins, XP, upgrades) and upgrade maths
-  ui/         garage (home screen + 3D night-city scene), HUD, square minimap (expands to the whole track)
+  game/       player profile (coins, XP, upgrades, race progress), upgrade maths, level unlocks/stars
+  race/       race rules (grid, laps, finish, ranking, recovery), track path maths, levels, obstacles + boost pads
+  ai/         AiDriver: racing line, braking, overtaking, obstacle avoidance
+  ui/         garage, HUD, minimap, race HUD + leaderboard, results/celebration, level select
   data/       vehicles.json (missions.json arrives in phase 4)
   missions/   (phase 4)
-  ai/         (phase 5)
-tests/        Vitest unit tests
-scripts/      smoke.mjs — Playwright browser test
+tests/        Vitest unit tests (race.test.ts runs real headless races with Rapier for several levels)
+scripts/      smoke.mjs, race-smoke.mjs — Playwright browser tests
 public/assets third-party CC0 assets (see CREDITS.md)
 ```
 

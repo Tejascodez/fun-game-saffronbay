@@ -5,16 +5,23 @@ import { Grandstands, type StandSpec } from './Grandstands';
 import type { MapData } from './MapData';
 import { addMacroVariation, terrainGeometry } from './Terrain';
 import { Trees } from './Trees';
+import { LAYOUTS } from './TrackLayouts';
+import { TrackPath, layoutCurve } from '../race/TrackPath';
 
-const TRACK_WIDTH = 14;
+const DEFAULT_WIDTH = 14;
 const CURB_WIDTH = 1.2;
 const WORLD_HALF = 600;
 
-/** Closed circuit, roughly 1.6 km: long straight, hairpin, fast sweepers and a chicane. */
-const CONTROL_POINTS: [number, number][] = [
-  [0, -200], [120, -200], [220, -150], [250, -40], [200, 40], [120, 60], [80, 130],
-  [140, 200], [60, 260], [-80, 250], [-160, 180], [-200, 60], [-150, -40], [-220, -120], [-150, -200],
-];
+export interface TrackOptions {
+  /** Circuit control points; defaults to the original Bay Circuit. */
+  points?: [number, number][];
+  /** Asphalt width in metres (default 14). */
+  width?: number;
+  /** Free-drive extras: skid pad, jump ramps and cones (default true). Races leave them out. */
+  freeDrive?: boolean;
+  /** Wet, shiny asphalt for low-grip races. */
+  wet?: boolean;
+}
 
 export interface Spawn { position: THREE.Vector3; yaw: number }
 
@@ -28,6 +35,13 @@ export class TestTrack {
   readonly group = new THREE.Group();
   readonly curve: THREE.CatmullRomCurve3;
   readonly spawn: Spawn;
+  /** Sampled centre line for race progress and AI. */
+  readonly path: TrackPath;
+  readonly width: number;
+  readonly freeDrive: boolean;
+  readonly wet: boolean;
+  /** The flat ground's collider (so contacts with it aren't counted as crashes). */
+  groundCollider = -1;
   private cones: Cone[] = [];
   private coneMesh: THREE.InstancedMesh | null = null;
   private coneScale = 1.5;
@@ -36,10 +50,12 @@ export class TestTrack {
   /** How many trees to plant; set lower on weak devices before build(). */
   treeBudget = 3000;
 
-  constructor(private world: RAPIER.World) {
-    this.curve = new THREE.CatmullRomCurve3(
-      CONTROL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal',
-    );
+  constructor(private world: RAPIER.World, opts: TrackOptions = {}) {
+    this.width = opts.width ?? DEFAULT_WIDTH;
+    this.freeDrive = opts.freeDrive ?? true;
+    this.wet = opts.wet ?? false;
+    this.curve = layoutCurve(opts.points ?? LAYOUTS.bay.points);
+    this.path = new TrackPath(this.curve, this.width / 2);
     const p0 = this.curve.getPointAt(0);
     const t0 = this.curve.getTangentAt(0);
     this.spawn = { position: new THREE.Vector3(p0.x, 0.6, p0.z).addScaledVector(t0, 12), yaw: Math.atan2(t0.x, t0.z) };
@@ -49,15 +65,19 @@ export class TestTrack {
     const pts: [number, number][] = this.curve.getSpacedPoints(Math.ceil(this.lengthMeters / 4)).map((p) => [p.x, p.z]);
     const { x, z, size } = TestTrack.PAD;
     const p0 = this.curve.getPointAt(0);
+    const pad = this.freeDrive;
     return {
       halfSize: WORLD_HALF,
-      roads: [{ points: pts, width: TRACK_WIDTH, closed: true, curb: CURB_WIDTH }],
-      areas: [
+      roads: [{ points: pts, width: this.width, closed: true, curb: CURB_WIDTH }],
+      areas: pad ? [
         { x, z, w: size, h: size, kind: 'asphalt' },
         { x: x + 30, z: z - 35.5, w: 7, h: 9, kind: 'ramp' },
         { x: x + 30, z: z - 6, w: 7, h: 16, kind: 'ramp' },
+      ] : [],
+      markers: [
+        { x: p0.x, z: p0.z, label: pad ? 'START' : 'START / FINISH', color: '#ffffff' },
+        ...(pad ? [{ x, z: z + 25, label: 'SKID PAD', color: '#f2a93b' }] : []),
       ],
-      markers: [{ x: p0.x, z: p0.z, label: 'START', color: '#ffffff' }, { x, z: z + 25, label: 'SKID PAD', color: '#f2a93b' }],
       polys: (this.stands?.placed ?? []).map((s) => ({ points: s.footprint, kind: 'stand' as const })),
     };
   }
@@ -70,12 +90,16 @@ export class TestTrack {
     const [grass, asphalt, coneModel] = await Promise.all([
       assets.pbr('assets/textures/aerial_grass_rock', 'aerial_grass_rock', 1, anisotropy),
       assets.pbr('assets/textures/asphalt_02', 'asphalt_02', 1, anisotropy),
-      assets.model('assets/models/kenney-car-kit/cone.glb'),
+      this.freeDrive ? assets.model('assets/models/kenney-car-kit/cone.glb') : Promise.resolve(null),
     ]);
 
     this.buildGround(grass);
+    // Wet: darker, glossier asphalt that picks up the sky in reflections.
     const asphaltOpts = {
-      ...asphalt, color: 0x8e8e8e, roughness: 1, normalScale: new THREE.Vector2(0.8, 0.8),
+      ...asphalt, roughnessMap: this.wet ? null : asphalt.roughnessMap,
+      color: this.wet ? 0x5c5f63 : 0x8e8e8e, roughness: this.wet ? 0.38 : 1,
+      metalness: this.wet ? 0.12 : 0, envMapIntensity: this.wet ? 1.4 : 1,
+      normalScale: new THREE.Vector2(0.8, 0.8),
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
     };
     const asphaltMat = new THREE.MeshStandardMaterial(asphaltOpts);
@@ -84,9 +108,11 @@ export class TestTrack {
     const padMat = new THREE.MeshStandardMaterial(asphaltOpts);
     addMacroVariation(padMat, { patch: 25, dark: 0x8a8a8a, light: 0xb2b0ab, detile: 0.35 });
     this.buildRoad(asphaltMat);
-    this.buildSkidPad(padMat);
-    this.buildRamps();
-    this.buildCones(coneModel);
+    if (this.freeDrive && coneModel) {
+      this.buildSkidPad(padMat);
+      this.buildRamps();
+      this.buildCones(coneModel);
+    }
     this.buildBounds();
     this.buildStands();
     this.buildTrees();
@@ -107,13 +133,13 @@ export class TestTrack {
     this.group.add(ground);
 
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -1, 0));
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(WORLD_HALF, 1, WORLD_HALF).setFriction(1.0), body);
+    this.groundCollider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(WORLD_HALF, 1, WORLD_HALF).setFriction(1.0), body).handle;
   }
 
   private buildRoad(mat: THREE.Material): void {
     const len = this.lengthMeters;
     const samples = Math.ceil(len / 2);
-    const road = this.ribbon(samples, -TRACK_WIDTH / 2, TRACK_WIDTH / 2, 0.015, 6);
+    const road = this.ribbon(samples, -this.width / 2, this.width / 2, 0.015, 6);
     const roadMesh = new THREE.Mesh(road, mat);
     roadMesh.receiveShadow = true;
     roadMesh.name = 'road';
@@ -124,8 +150,8 @@ export class TestTrack {
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
     });
     for (const side of [-1, 1]) {
-      const inner = side * (TRACK_WIDTH / 2);
-      const outer = side * (TRACK_WIDTH / 2 + CURB_WIDTH);
+      const inner = side * (this.width / 2);
+      const outer = side * (this.width / 2 + CURB_WIDTH);
       const geo = this.ribbon(samples, Math.min(inner, outer), Math.max(inner, outer), 0.03, 3);
       const m = new THREE.Mesh(geo, curbMat);
       m.receiveShadow = true;
@@ -137,7 +163,7 @@ export class TestTrack {
       color: 0xe8e8e4, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
     });
     for (const side of [-1, 1]) {
-      const a = side * (TRACK_WIDTH / 2 - 0.15), b = side * (TRACK_WIDTH / 2 - 0.4);
+      const a = side * (this.width / 2 - 0.15), b = side * (this.width / 2 - 0.4);
       const m = new THREE.Mesh(this.ribbon(samples, Math.min(a, b), Math.max(a, b), 0.02, 3), lineMat);
       m.receiveShadow = true;
       this.group.add(m);
@@ -147,7 +173,7 @@ export class TestTrack {
     const p0 = this.curve.getPointAt(0);
     const t0 = this.curve.getTangentAt(0);
     const line = new THREE.Mesh(
-      new THREE.PlaneGeometry(TRACK_WIDTH, 2).rotateX(-Math.PI / 2),
+      new THREE.PlaneGeometry(this.width, 2).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({
         map: checkerTexture(), roughness: 0.6,
         polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12,
@@ -311,21 +337,21 @@ export class TestTrack {
       specs.push({ u, side: this.outsideSide(u), length: 40, tiers: 5, roof: u === 0.42 });
     }
     const { x, z, size } = TestTrack.PAD;
-    this.stands = new Grandstands(this.world, this.curve, TRACK_WIDTH / 2, [{ x, z, half: size / 2 }]);
+    this.stands = new Grandstands(this.world, this.curve, this.width / 2, this.freeDrive ? [{ x, z, half: size / 2 }] : []);
     this.stands.build(specs);
     this.group.add(this.stands.group);
   }
 
   private buildTrees(): void {
     const { x, z, size } = TestTrack.PAD;
-    const rects: [number, number, number, number][] = [[x - size / 2 - 15, z - size / 2 - 15, x + size / 2 + 15, z + size / 2 + 15]];
+    const rects: [number, number, number, number][] = this.freeDrive ? [[x - size / 2 - 15, z - size / 2 - 15, x + size / 2 + 15, z + size / 2 + 15]] : [];
     for (const st of this.stands?.placed ?? []) {
       const xs = st.footprint.map((p) => p[0]), zs = st.footprint.map((p) => p[1]);
       rects.push([Math.min(...xs) - 18, Math.min(...zs) - 18, Math.max(...xs) + 18, Math.max(...zs) + 18]);
     }
     this.trees = new Trees(this.world, {
       track: this.curve.getSpacedPoints(Math.ceil(this.lengthMeters / 5)),
-      trackClear: TRACK_WIDTH / 2 + CURB_WIDTH + 24,
+      trackClear: this.width / 2 + CURB_WIDTH + 24,
       rects,
       boundsHalf: WORLD_HALF,
       maxTrees: this.treeBudget,

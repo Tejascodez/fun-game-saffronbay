@@ -24,8 +24,8 @@ CC0 does not require attribution; it is given here anyway.
 
 The Vanta V12 supercar model (built in code, `src/vehicles/models/WedgeSupercar.ts`) is an original design with no real-brand styling or logos.
 The Kestrel RR, Nomad 900 and Dune Rally 450 motorbikes and their riders (built in code, `src/vehicles/models/Motorbike.ts`) are original designs. Their general types (supersport, adventure tourer, rally dual-sport) follow a reference image from the project owner; no brand names, logos or factory liveries are used.
-All engine sounds are synthesised in code at runtime (`src/audio/`); no recorded audio is used.
-Spectators, grandstands and sponsor boards (fictional in-game businesses) are original procedural content.
+All engine sounds and race effects (countdown, fanfare, fireworks, hits) are synthesised in code at runtime (`src/audio/`); no recorded audio is used.
+Spectators, grandstands, sponsor boards (fictional in-game businesses), race obstacles, boost pads, rain and the trophy are original procedural content.
 Curb stripes, start-line chequers, ramps, track layout, HUD and all code are original to this project.
 The Tempest GP race bike and its rider (built in code, `src/vehicles/models/RaceBike.ts`) are an original design in the general style of a GP prototype; no team, sponsor, rider number or helmet design is reproduced. Its carbon, leather, titanium and brake-disc textures are generated in code (`src/vehicles/models/textures.ts`).
 The hills and trees around the circuit are generated in code (`src/world/Terrain.ts`, `src/world/Trees.ts`).

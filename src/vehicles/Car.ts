@@ -30,6 +30,8 @@ export class Car {
   readonly object = new THREE.Group();
 
   command: DriveCommand = { force: 0, brake: 0, handbrake: false, gear: 'N' };
+  /** Throttle pedal from the last fixedUpdate (player or AI), for engine sound. */
+  throttle = 0;
   private steer = 0;
   private wheels: THREE.Object3D[] = [];
   private connectionY: number;
@@ -165,6 +167,7 @@ export class Car {
     const { stats } = this;
     const v = this.forwardSpeed();
     const cmd = (this.command = resolveDrive(input, v, stats, this.launchAccel));
+    this.throttle = input.throttle;
 
     // Steering: rate-limited, speed-sensitive. Positive Rapier angle = left turn.
     const target = -input.steer * steerLimit(stats, v);

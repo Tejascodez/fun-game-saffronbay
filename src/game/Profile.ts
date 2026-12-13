@@ -1,3 +1,4 @@
+import { type RaceProgress, type RecordOutcome, freshProgress, normaliseProgress, recordResult } from './RaceProgress';
 import { type StatKey, type UpgradeLevels, MAX_UPGRADE, upgradeCost } from './Upgrades';
 
 /** The player's saved progress (browser localStorage; no backend). */
@@ -7,6 +8,8 @@ export interface ProfileData {
   car: string;
   paints: Record<string, string>;
   upgrades: Record<string, UpgradeLevels>;
+  /** Race career: unlocked levels, stars, best times. */
+  race: RaceProgress;
 }
 
 const KEY = 'saffron-bay:profile';
@@ -33,7 +36,7 @@ export function levelFromXp(xp: number): { level: number; into: number; need: nu
 }
 
 function fresh(storage: Pick<Storage, 'getItem'>): ProfileData {
-  const p: ProfileData = { coins: STARTING_COINS, xp: 0, car: 'vanta', paints: {}, upgrades: {} };
+  const p: ProfileData = { coins: STARTING_COINS, xp: 0, car: 'vanta', paints: {}, upgrades: {}, race: freshProgress() };
   // Carry over the car and colours picked on the old start screen.
   try {
     const old = JSON.parse(storage.getItem(OLD_CHOICE_KEY) ?? 'null') as { car?: string; paints?: Record<string, string> } | null;
@@ -54,7 +57,7 @@ export class Profile {
     try {
       const raw = JSON.parse(this.storage.getItem(KEY) ?? 'null') as Partial<ProfileData> | null;
       if (raw && typeof raw.coins === 'number') {
-        return { ...fresh(this.storage), ...raw, paints: { ...raw.paints }, upgrades: { ...raw.upgrades } };
+        return { ...fresh(this.storage), ...raw, paints: { ...raw.paints }, upgrades: { ...raw.upgrades }, race: normaliseProgress(raw.race) };
       }
     } catch { /* corrupt save: start over */ }
     return fresh(this.storage);
@@ -83,6 +86,14 @@ export class Profile {
     this.data.coins -= cost;
     this.save();
     return true;
+  }
+
+  /** Records a finished (or failed) race: stars, best time, unlocks and prize money. Saves. */
+  recordRace(level: number, place: number, finished: boolean, time: number): RecordOutcome {
+    const out = recordResult(this.data.race, level, place, finished, time);
+    this.data.coins += out.prize;
+    this.save();
+    return out;
   }
 
   /** Rewards for distance driven. Returns how many levels were gained. */

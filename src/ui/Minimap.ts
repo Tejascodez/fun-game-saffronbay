@@ -25,6 +25,8 @@ export class Minimap {
   private zoom = 0.9; // CSS px per metre when collapsed
   private bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
   open = false;
+  /** Other cars to show as dots (race mode). */
+  others: { x: number; z: number; color: string; small?: boolean }[] = [];
 
   constructor(root: HTMLElement, private data: MapData) {
     this.world = this.prerender();
@@ -137,6 +139,11 @@ export class Minimap {
       const dx = ((wx - px) / k) * this.zoom * dpr, dy = ((wy - py) / k) * this.zoom * dpr;
       return [cx + dx * cs - dy * sn, cy + dx * sn + dy * cs];
     }, (sx, sy) => sx > 8 * dpr && sx < w - 8 * dpr && sy > 14 * dpr && sy < h - 4 * dpr);
+    this.drawOthers(g, dpr, (mx, mz) => {
+      const [wx, wy] = worldToMap(mx, mz, this.data.halfSize, WORLD_PX);
+      const dx = ((wx - px) / k) * this.zoom * dpr, dy = ((wy - py) / k) * this.zoom * dpr;
+      return [cx + dx * cs - dy * sn, cy + dx * sn + dy * cs];
+    });
     this.drawArrow(g, cx, cy, 0, 8 * dpr);
 
     // North marker pinned to the square's edge.
@@ -171,6 +178,7 @@ export class Minimap {
     const [sx0, sy0] = worldToMap(cx + span / 2, cz + span / 2, this.data.halfSize, WORLD_PX);
     g.drawImage(this.world, sx0, sy0, span * k, span * k, ox, oy, D, D);
     this.drawMarkers(g, dpr, toScreen);
+    this.drawOthers(g, dpr, toScreen);
     const [px, py] = toScreen(x, z);
     // North-up: facing +X (yaw +90°) points screen-left because the map is mirrored on X.
     this.drawArrow(g, px, py, -yaw, 10 * dpr);
@@ -207,6 +215,19 @@ export class Minimap {
       g.fillText(m.label, sx + dpr, sy - 4 * dpr);
       g.fillStyle = m.color;
       g.fillText(m.label, sx, sy - 5 * dpr);
+    }
+  }
+
+  private drawOthers(g: CanvasRenderingContext2D, dpr: number, toScreen: (x: number, z: number) => [number, number]): void {
+    for (const o of this.others) {
+      const [sx, sy] = toScreen(o.x, o.z);
+      g.beginPath();
+      g.arc(sx, sy, (o.small ? 3 : 4.5) * dpr, 0, Math.PI * 2);
+      g.fillStyle = o.color;
+      g.fill();
+      g.lineWidth = 1.5 * dpr;
+      g.strokeStyle = o.small ? 'rgba(0,0,0,.6)' : '#fff';
+      g.stroke();
     }
   }
 

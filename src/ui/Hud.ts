@@ -36,6 +36,7 @@ export class Hud {
         <div><b>C</b>camera · <b style="min-width:0">R</b> reset</div>
         <div><b>M</b>full map</div>
         <div><b>V</b>engine sound on / off</div>
+        <div><b>Esc / P</b>pause (races)</div>
         <div class="hint">H hides this · gamepad: RT/LT, stick, A, Y, Back, D-pad ↓</div>
       </div>
       <div class="toast" id="hud-toast"></div>
@@ -77,6 +78,17 @@ export class Hud {
   setCoins(coins: number): void {
     const text = `◉ ${Math.floor(coins).toLocaleString('en-US')}`;
     if (this.coinsEl.textContent !== text) this.coinsEl.textContent = text;
+  }
+
+  /** Top-left title (race mode shows the level). */
+  setTitle(html: string): void {
+    const el = this.help.parentElement?.querySelector('.title');
+    if (el) el.innerHTML = html;
+  }
+
+  /** Race mode: start with the controls help tucked away (H shows it). */
+  hideHelp(): void {
+    this.help.classList.add('hidden');
   }
 
   setStats(text: string): void {

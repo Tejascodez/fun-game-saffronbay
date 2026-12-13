@@ -6,7 +6,7 @@ import { defaultPaint } from '../vehicles/CarPaint';
 import type { VehicleStats } from '../vehicles/VehicleStats';
 import { GarageScene } from './GarageScene';
 
-export interface CarChoice { carId: string; paint: string }
+export interface CarChoice { carId: string; paint: string; mode: 'free' | 'race' }
 
 const SEGMENTS = 20;
 const DRIVE: Record<VehicleStats['drive'], string> = { fwd: 'FWD', rwd: 'RWD', awd: 'AWD' };
@@ -84,9 +84,10 @@ export function showGarage(root: HTMLElement, cars: VehicleStats[]): Promise<Car
       </div>
     </aside>
     <button class="g-sound"><span class="g-sound-icon"></span><span class="g-sound-label"></span></button>
-    <button class="g-play">Play</button>
+    <button class="g-race" title="Race career: 10 levels against AI rivals (R)"><span>Race</span><small>10 levels</small></button>
+    <button class="g-play" title="Free drive on the test track (Enter)">Play</button>
     <div class="g-tip" role="status"></div>
-    <div class="g-hint"><kbd>↑</kbd><kbd>↓</kbd> vehicle · <kbd>←</kbd><kbd>→</kbd> paint · <kbd>Enter</kbd> play · drag to spin</div>`;
+    <div class="g-hint"><kbd>↑</kbd><kbd>↓</kbd> vehicle · <kbd>←</kbd><kbd>→</kbd> paint · <kbd>Enter</kbd> free drive · <kbd>R</kbd> race · drag to spin</div>`;
 
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
   const thumbs = [...root.querySelectorAll<HTMLButtonElement>('.g-thumb')];
@@ -220,7 +221,7 @@ export function showGarage(root: HTMLElement, cars: VehicleStats[]): Promise<Car
   select(Math.max(0, cars.findIndex((c) => c.id === data.car)), false);
 
   return new Promise((resolve) => {
-    const finish = () => {
+    const finish = (mode: CarChoice['mode'] = 'free') => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', updateFocus);
       unlockAudio(); // Play is a click or Enter, so the game can start with sound
@@ -231,7 +232,7 @@ export function showGarage(root: HTMLElement, cars: VehicleStats[]): Promise<Car
       prof.save();
       root.classList.add('done');
       setTimeout(() => { scene?.dispose(); root.remove(); }, 450);
-      resolve({ carId: car.id, paint: paintOf(car).hex });
+      resolve({ carId: car.id, paint: paintOf(car).hex, mode });
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowUp') { e.preventDefault(); select(index - 1, true); }
@@ -239,6 +240,7 @@ export function showGarage(root: HTMLElement, cars: VehicleStats[]): Promise<Car
       else if (e.key === 'ArrowLeft') stepPaint(-1);
       else if (e.key === 'ArrowRight') stepPaint(1);
       else if (e.key === 'Enter') { e.preventDefault(); finish(); }
+      else if (e.code === 'KeyR') { e.preventDefault(); finish('race'); }
       else if (e.code === 'KeyV') { setMuted(!isMuted()); renderSound(); }
     };
     thumbs.forEach((t, i) => {
@@ -255,7 +257,8 @@ export function showGarage(root: HTMLElement, cars: VehicleStats[]): Promise<Car
     });
     $('.g-plus').addEventListener('click', () => showTip('Earn coins and XP by driving: 1 coin every 10 m'));
     $('.g-sound').addEventListener('click', () => { unlockAudio(); setMuted(!isMuted()); renderSound(); });
-    $('.g-play').addEventListener('click', finish);
+    $('.g-play').addEventListener('click', () => finish('free'));
+    $('.g-race').addEventListener('click', () => finish('race'));
     window.addEventListener('keydown', onKey);
   });
 }
