@@ -3,12 +3,14 @@ import {
   keyboardDrive, mergeDrive, padDrive,
 } from './InputMap';
 
-const ACTIONS: Action[] = ['camera', 'enterExit', 'reset', 'pause', 'map'];
+const ACTIONS: Action[] = ['camera', 'enterExit', 'reset', 'pause', 'map', 'mute'];
 
-/** Keyboard + gamepad. Call `poll()` once per frame, then read `drive` and `pressed()`. */
+/** Keyboard + gamepad + on-screen touch. Call `poll()` once per frame, then read `drive` and `pressed()`. */
 export class Input {
   drive: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   gamepadConnected = false;
+  /** On-screen touch controls' current drive input, when present. */
+  touch: DriveInput | null = null;
 
   private down = new Set<string>();
   private keyEdges = new Set<Action>();
@@ -27,6 +29,11 @@ export class Input {
     target.addEventListener('blur', () => this.down.clear());
   }
 
+  /** One-shot action from an on-screen button. */
+  trigger(a: Action): void {
+    this.keyEdges.add(a);
+  }
+
   poll(): void {
     this.frameEdges = this.keyEdges;
     this.keyEdges = new Set();
@@ -42,6 +49,7 @@ export class Input {
       }
       this.prevPadButtons = [...pad.buttons];
     }
+    if (this.touch) drive = mergeDrive(drive, this.touch);
     this.drive = drive;
   }
 

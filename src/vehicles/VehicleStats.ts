@@ -40,9 +40,13 @@ export interface VehicleStats {
     wheelNodes: [string, string, string, string];
     /** Hood-camera offset in body space. */
     hoodCam?: [number, number, number];
-    /** Paint colour for procedural models. */
+    /** Default paint colour for procedural models. */
     paint?: string;
+    /** For textured models: the palette-texture rectangle [x, y, w, h] (0–1) holding the body paint, recoloured to the chosen colour. */
+    paintRegion?: [number, number, number, number];
   };
+  /** Factory colours offered on the start screen; the first is the default. */
+  colors?: { name: string; hex: string }[];
   chassis: { halfExtents: [number, number, number]; centerY: number; comY: number };
   wheels: {
     radius: number; halfTrack: number; frontZ: number; rearZ: number;
@@ -73,6 +77,7 @@ export function validateVehicle(v: Partial<VehicleStats>): string[] {
     errors.push(`${id}: handbrakeGripScale must be in (0, 1]`);
   }
   if (!v.model?.url || v.model.wheelNodes?.length !== 4) errors.push(`${id}: model needs url and 4 wheel nodes`);
+  for (const c of v.colors ?? []) if (!/^#[0-9a-f]{6}$/i.test(c.hex)) errors.push(`${id}: colour ${c.name} needs a #rrggbb hex`);
   if (v.wheels && v.wheels.frontZ <= v.wheels.rearZ) errors.push(`${id}: frontZ must be ahead of rearZ`);
   return errors;
 }

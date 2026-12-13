@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-await page.goto('http://localhost:4173/');
+await page.goto('http://localhost:4173/?car=vanta');
 await page.waitForFunction(() => window.__saffron?.ready === true, null, { timeout: 90_000 });
 await page.keyboard.press('KeyH');
 const c = await page.evaluate(() => window.__saffron.standCenter(0));

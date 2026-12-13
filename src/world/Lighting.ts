@@ -12,7 +12,7 @@ export class Lighting {
   private texel = 1;
 
   constructor(private scene: THREE.Scene, private quality: QualitySettings) {
-    this.sun = new THREE.DirectionalLight(0xfff1dc, 3.6);
+    this.sun = new THREE.DirectionalLight(0xffecd2, 3.4);
     this.sun.castShadow = true;
     const d = quality.shadowDistance;
     const cam = this.sun.shadow.camera;
@@ -28,7 +28,8 @@ export class Lighting {
     this.hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5a5440, 0.1);
     scene.add(this.hemi);
 
-    scene.fog = new THREE.Fog(0xc4d3e0, 180, 1400);
+    // Aerial perspective: distant hills and woods fade toward the horizon colour.
+    scene.fog = new THREE.Fog(0xbfd0de, 150, 1900);
   }
 
   applyEnvironment(renderer: THREE.WebGLRenderer, hdr: THREE.Texture): void {
@@ -36,7 +37,7 @@ export class Lighting {
     const env = pmrem.fromEquirectangular(hdr).texture;
     pmrem.dispose();
     this.scene.environment = env;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.7;
     this.scene.background = hdr;
     this.scene.backgroundIntensity = 1.0;
   }

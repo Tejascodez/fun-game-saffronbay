@@ -8,10 +8,19 @@ import { type VehicleStats, launchAccelFor } from './VehicleStats';
 const FL = 0, FR = 1, RL = 2, RR = 3;
 const FRONT_BRAKE_SHARE = 0.62;
 const HANDBRAKE_LOCK = 0.35;
+/** Bikes: roll stabiliser spring (1/s²) and damping (1/s), scaled by roll inertia. */
+const BIKE_ROLL_K = 140;
+const BIKE_ROLL_C = 24;
+/** Bikes: deepest visual lean angle (rad) and how fast the lean follows the turn. */
+const BIKE_MAX_LEAN = 0.85;
+const BIKE_LEAN_RATE = 3.5;
 
 /**
  * Four-wheel car built on Rapier's ray-cast vehicle controller.
  * Body space: +Z forward, +Y up, −X is the car's right side. Origin sits at ground level.
+ *
+ * Bikes use the same controller on four wheels in a narrow track (hidden), held upright by a
+ * roll stabiliser; the model's `lean` group is rolled into turns for the look.
  */
 export class Car {
   readonly body: RAPIER.RigidBody;
@@ -24,6 +33,14 @@ export class Car {
   private steer = 0;
   private wheels: THREE.Object3D[] = [];
   private connectionY: number;
+  private readonly rollInertia: number;
+  /** Bike only: the model group that leans, and the current lean angle (rad, + = left). */
+  private leanNode: THREE.Object3D | null = null;
+  private lean = 0;
+  /** Bike only: model hook that poses the rider for a lean angle (hang-off), if it has one. */
+  private riderPose: ((lean: number) => void) | null = null;
+  /** Debug: force the visual lean angle (rad) for screenshots; null = from physics. */
+  leanPreview: number | null = null;
 
   // Interpolation state
   private prevPos = new THREE.Vector3();
@@ -46,6 +63,7 @@ export class Car {
     const ix = (massKg / 12) * (4 * hy * hy + 4 * hz * hz) * 1.3;
     const iy = (massKg / 12) * (4 * hx * hx + 4 * hz * hz);
     const iz = (massKg / 12) * (4 * hx * hx + 4 * hy * hy) * 1.6;
+    this.rollInertia = iz;
     this.body = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(spawn.position.x, spawn.position.y, spawn.position.z)
@@ -102,12 +120,21 @@ export class Car {
       if (!node) throw new Error(`Wheel node "${name}" not found in ${this.stats.model.url}`);
       this.wheels.push(node);
     }
+    if (this.stats.kind === 'bike') {
+      this.leanNode = model.getObjectByName('lean') ?? null;
+      this.riderPose = (this.leanNode?.userData.pose as ((lean: number) => void) | undefined) ?? null;
+    }
     model.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
         o.castShadow = true;
         o.receiveShadow = true;
       }
     });
+  }
+
+  /** Bike lean angle in radians (+ = left); always 0 for cars. */
+  get leanAngle(): number {
+    return this.lean;
   }
 
   /** Forward speed in m/s (negative when reversing). */
@@ -189,7 +216,29 @@ export class Car {
       }
     }
 
+    if (stats.kind === 'bike') this.bikeBalance(dt, v);
+
     this.controller.updateVehicle(dt);
+  }
+
+  /** Keeps a bike's (invisible) chassis upright and works out how far the rider leans. */
+  private bikeBalance(dt: number, forwardSpeed: number): void {
+    const rot = tmpQ.copy(this.body.rotation() as THREE.Quaternion);
+    const fwd = tmpV.set(0, 0, 1).applyQuaternion(rot);
+    const up = tmpV2.set(0, 1, 0).applyQuaternion(rot);
+    // Roll error about the forward axis only, so the bike can still pitch over ramps.
+    const err = tmpV3.crossVectors(up, WORLD_UP).dot(fwd);
+    const w = this.body.angvel();
+    const rollRate = w.x * fwd.x + w.y * fwd.y + w.z * fwd.z;
+    const grounded = this.wheelsOnGround() > 0;
+    const k = grounded ? 1 : 0.5;
+    const torque = (BIKE_ROLL_K * err - BIKE_ROLL_C * rollRate) * this.rollInertia * k * dt;
+    this.body.applyTorqueImpulse({ x: fwd.x * torque, y: fwd.y * torque, z: fwd.z * torque }, true);
+
+    // Lean for the look: balance angle for the current turn, tan(lean) = v·ω / g.
+    const target = grounded ? Math.atan((forwardSpeed * w.y) / 9.81) : this.lean * 0.98;
+    const clamped = Math.max(-BIKE_MAX_LEAN, Math.min(BIKE_MAX_LEAN, target));
+    this.lean += (clamped - this.lean) * Math.min(1, BIKE_LEAN_RATE * dt);
   }
 
   /** Record physics state after world.step() for render interpolation. */
@@ -206,6 +255,10 @@ export class Car {
   render(alpha: number): void {
     this.object.position.lerpVectors(this.prevPos, this.currPos, alpha);
     this.object.quaternion.slerpQuaternions(this.prevRot, this.currRot, alpha);
+    // + lean = left; a left lean rolls the top of the bike toward +X, i.e. negative about +Z.
+    const lean = this.leanPreview ?? this.lean;
+    if (this.leanNode) this.leanNode.rotation.z = -lean;
+    this.riderPose?.(lean);
     const s = this.stats.model.scale;
     for (let i = 0; i < 4; i++) {
       const node = this.wheels[i];
@@ -236,6 +289,7 @@ export class Car {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steer = 0;
+    this.lean = 0;
     this.snapshot();
     this.prevPos.copy(this.currPos);
     this.prevRot.copy(this.currRot);
@@ -249,4 +303,7 @@ export class Car {
 }
 
 const tmpV = new THREE.Vector3();
+const tmpV2 = new THREE.Vector3();
+const tmpV3 = new THREE.Vector3();
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const tmpQ = new THREE.Quaternion();

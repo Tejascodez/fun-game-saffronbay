@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import type { Assets } from '../core/Assets';
 import { Grandstands, type StandSpec } from './Grandstands';
 import type { MapData } from './MapData';
+import { addMacroVariation, terrainGeometry } from './Terrain';
+import { Trees } from './Trees';
 
 const TRACK_WIDTH = 14;
 const CURB_WIDTH = 1.2;
@@ -30,6 +32,9 @@ export class TestTrack {
   private coneMesh: THREE.InstancedMesh | null = null;
   private coneScale = 1.5;
   stands: Grandstands | null = null;
+  trees: Trees | null = null;
+  /** How many trees to plant; set lower on weak devices before build(). */
+  treeBudget = 3000;
 
   constructor(private world: RAPIER.World) {
     this.curve = new THREE.CatmullRomCurve3(
@@ -69,16 +74,22 @@ export class TestTrack {
     ]);
 
     this.buildGround(grass);
-    const asphaltMat = new THREE.MeshStandardMaterial({
-      ...asphalt, color: 0x9a9a9a, roughness: 1, normalScale: new THREE.Vector2(0.6, 0.6),
+    const asphaltOpts = {
+      ...asphalt, color: 0x8e8e8e, roughness: 1, normalScale: new THREE.Vector2(0.8, 0.8),
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
-    });
+    };
+    const asphaltMat = new THREE.MeshStandardMaterial(asphaltOpts);
+    // Patchy repairs and a darker rubbered-in line down the middle of the circuit.
+    addMacroVariation(asphaltMat, { patch: 45, dark: 0x8a8a8a, light: 0xb2b0ab, detile: 0.35, band: [0.55, 1.75] });
+    const padMat = new THREE.MeshStandardMaterial(asphaltOpts);
+    addMacroVariation(padMat, { patch: 25, dark: 0x8a8a8a, light: 0xb2b0ab, detile: 0.35 });
     this.buildRoad(asphaltMat);
-    this.buildSkidPad(asphaltMat);
+    this.buildSkidPad(padMat);
     this.buildRamps();
     this.buildCones(coneModel);
     this.buildBounds();
     this.buildStands();
+    this.buildTrees();
   }
 
   private buildGround(tex: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }): void {
@@ -86,10 +97,11 @@ export class TestTrack {
     const visualSize = 4000;
     const repeat = visualSize / 10;
     for (const t of [tex.map, tex.normalMap, tex.roughnessMap]) t.repeat.set(repeat, repeat);
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(visualSize, visualSize).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ ...tex, color: 0x9fb07a, roughness: 1 }),
-    );
+    const groundMat = new THREE.MeshStandardMaterial({ ...tex, color: 0xa7b884, roughness: 1 });
+    // Lush and dry patches across the field, and a second texture scale to hide tiling.
+    addMacroVariation(groundMat, { patch: 70, dark: 0x6f8a4a, light: 0xd0c48e, detile: 0.45 });
+    // Flat where you drive, rolling hills from ~700 m out that fade into the haze.
+    const ground = new THREE.Mesh(terrainGeometry(visualSize, 200), groundMat);
     ground.receiveShadow = true;
     ground.name = 'ground';
     this.group.add(ground);
@@ -116,6 +128,17 @@ export class TestTrack {
       const outer = side * (TRACK_WIDTH / 2 + CURB_WIDTH);
       const geo = this.ribbon(samples, Math.min(inner, outer), Math.max(inner, outer), 0.03, 3);
       const m = new THREE.Mesh(geo, curbMat);
+      m.receiveShadow = true;
+      this.group.add(m);
+    }
+
+    // White track-limit lines just inside each curb.
+    const lineMat = new THREE.MeshStandardMaterial({
+      color: 0xe8e8e4, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
+    });
+    for (const side of [-1, 1]) {
+      const a = side * (TRACK_WIDTH / 2 - 0.15), b = side * (TRACK_WIDTH / 2 - 0.4);
+      const m = new THREE.Mesh(this.ribbon(samples, Math.min(a, b), Math.max(a, b), 0.02, 3), lineMat);
       m.receiveShadow = true;
       this.group.add(m);
     }
@@ -291,6 +314,24 @@ export class TestTrack {
     this.stands = new Grandstands(this.world, this.curve, TRACK_WIDTH / 2, [{ x, z, half: size / 2 }]);
     this.stands.build(specs);
     this.group.add(this.stands.group);
+  }
+
+  private buildTrees(): void {
+    const { x, z, size } = TestTrack.PAD;
+    const rects: [number, number, number, number][] = [[x - size / 2 - 15, z - size / 2 - 15, x + size / 2 + 15, z + size / 2 + 15]];
+    for (const st of this.stands?.placed ?? []) {
+      const xs = st.footprint.map((p) => p[0]), zs = st.footprint.map((p) => p[1]);
+      rects.push([Math.min(...xs) - 18, Math.min(...zs) - 18, Math.max(...xs) + 18, Math.max(...zs) + 18]);
+    }
+    this.trees = new Trees(this.world, {
+      track: this.curve.getSpacedPoints(Math.ceil(this.lengthMeters / 5)),
+      trackClear: TRACK_WIDTH / 2 + CURB_WIDTH + 24,
+      rects,
+      boundsHalf: WORLD_HALF,
+      maxTrees: this.treeBudget,
+    });
+    this.trees.build();
+    this.group.add(this.trees.group);
   }
 
   private buildBounds(): void {

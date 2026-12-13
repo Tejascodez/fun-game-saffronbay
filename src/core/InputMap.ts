@@ -7,7 +7,7 @@ export interface DriveInput {
   handbrake: boolean;
 }
 
-export type Action = 'camera' | 'enterExit' | 'reset' | 'pause' | 'map';
+export type Action = 'camera' | 'enterExit' | 'reset' | 'pause' | 'map' | 'mute';
 
 export const KEY_BINDINGS = {
   throttle: ['KeyW', 'ArrowUp'],
@@ -20,6 +20,7 @@ export const KEY_BINDINGS = {
   reset: ['KeyR'],
   pause: ['Escape', 'KeyP'],
   map: ['KeyM'],
+  mute: ['KeyV'],
 } as const;
 
 /** Standard Gamepad mapping (https://w3c.github.io/gamepad/#remapping). */
@@ -33,6 +34,7 @@ export const PAD_ACTIONS: Record<Action, number> = {
   reset: PAD.BACK,
   pause: PAD.START,
   map: PAD.DPAD_DOWN,
+  mute: PAD.X,
 };
 
 export const STICK_DEADZONE = 0.15;

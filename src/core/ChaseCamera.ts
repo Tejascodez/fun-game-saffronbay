@@ -32,14 +32,23 @@ export class ChaseCamera {
     this.initialised = false;
   }
 
-  update(dt: number, target: THREE.Object3D, speedMs: number, groundHeight = 0): void {
+  /**
+   * @param lean bike lean angle (rad, + = left). The hood camera rides with the rider's head,
+   * so it is placed in the leaned frame and rolls with the bike (a little less, for comfort).
+   */
+  update(dt: number, target: THREE.Object3D, speedMs: number, groundHeight = 0, lean = 0): void {
     const fwd = tmpF.set(0, 0, 1).applyQuaternion(target.quaternion);
     const targetPos = target.position;
+    this.camera.up.set(0, 1, 0);
 
     if (this.mode === 'hood') {
-      const p = tmpP.copy(this.hoodOffset).applyQuaternion(target.quaternion).add(targetPos);
+      // Same transform as the model's lean group: body rotation, then roll about the forward axis.
+      const leaned = tmpQ.copy(target.quaternion).multiply(tmpRoll.setFromAxisAngle(Z_AXIS, -lean));
+      const p = tmpP.copy(this.hoodOffset).applyQuaternion(leaned).add(targetPos);
       this.camera.position.copy(p);
-      this.camera.lookAt(tmpL.copy(p).addScaledVector(fwd, 20).add(tmpUp.set(0, -0.35, 0)));
+      const roll = tmpQ2.copy(target.quaternion).multiply(tmpRoll.setFromAxisAngle(Z_AXIS, -lean * HOOD_ROLL));
+      this.camera.up.set(0, 1, 0).applyQuaternion(roll);
+      this.camera.lookAt(tmpL.copy(p).addScaledVector(fwd, 20).addScaledVector(this.camera.up, -0.35));
     } else {
       const c = CONFIG[this.mode];
       // Follow the car's flattened heading so the camera doesn't roll/pitch with the body.
@@ -70,8 +79,13 @@ export class ChaseCamera {
   }
 }
 
+/** Share of the bike's lean the onboard camera rolls with. */
+const HOOD_ROLL = 0.5;
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const tmpQ = new THREE.Quaternion();
+const tmpQ2 = new THREE.Quaternion();
+const tmpRoll = new THREE.Quaternion();
 const tmpF = new THREE.Vector3();
 const tmpP = new THREE.Vector3();
 const tmpL = new THREE.Vector3();
-const tmpUp = new THREE.Vector3();
 const tmpFlat = new THREE.Vector3();

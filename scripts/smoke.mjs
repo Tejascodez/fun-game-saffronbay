@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const PORT = 4173;
-const URL = `http://localhost:${PORT}/?quality=${process.env.QUALITY ?? 'high'}`;
+const URL = `http://localhost:${PORT}/?car=vanta&quality=${process.env.QUALITY ?? 'high'}`;
 const SHOTS = 'screenshots';
 mkdirSync(SHOTS, { recursive: true });
 

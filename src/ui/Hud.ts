@@ -1,4 +1,3 @@
-import type { Gear } from '../vehicles/DriveLogic';
 
 const ARC_START = 135, ARC_SWEEP = 270, R = 84;
 
@@ -16,6 +15,7 @@ function arcPath(fraction: number): string {
 export class Hud {
   private num: HTMLElement;
   private gear: HTMLElement;
+  private coinsEl: HTMLElement;
   private arc: SVGPathElement;
   private stats: HTMLElement;
   private toastEl: HTMLElement;
@@ -27,6 +27,7 @@ export class Hud {
     root.innerHTML = `
       <div class="title">SAFFRON <span>BAY</span> · test track</div>
       <div class="panel stats" id="hud-stats"></div>
+      <div class="panel coins" id="hud-coins" title="Coins: 1 for every 10 m driven"></div>
       <div class="panel help" id="hud-help">
         <div><b>W / ↑</b>accelerate</div>
         <div><b>S / ↓</b>brake · reverse</div>
@@ -34,6 +35,7 @@ export class Hud {
         <div><b>Space</b>handbrake</div>
         <div><b>C</b>camera · <b style="min-width:0">R</b> reset</div>
         <div><b>M</b>full map</div>
+        <div><b>V</b>engine sound on / off</div>
         <div class="hint">H hides this · gamepad: RT/LT, stick, A, Y, Back, D-pad ↓</div>
       </div>
       <div class="toast" id="hud-toast"></div>
@@ -50,12 +52,14 @@ export class Hud {
     this.gear = q('hud-gear');
     this.arc = q<SVGPathElement>('hud-arc');
     this.stats = q('hud-stats');
+    this.coinsEl = q('hud-coins');
     this.toastEl = q('hud-toast');
     this.help = q('hud-help');
     window.addEventListener('keydown', (e) => { if (e.code === 'KeyH') this.help.classList.toggle('hidden'); });
   }
 
-  update(dt: number, speedKmh: number, gear: Gear): void {
+  /** @param gear label to show: N, R or a gear number. */
+  update(dt: number, speedKmh: number, gear: string): void {
     const s = Math.round(Math.abs(speedKmh));
     if (s !== this.lastSpeed) {
       this.lastSpeed = s;
@@ -68,6 +72,11 @@ export class Hud {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toastEl.classList.remove('show');
     }
+  }
+
+  setCoins(coins: number): void {
+    const text = `◉ ${Math.floor(coins).toLocaleString('en-US')}`;
+    if (this.coinsEl.textContent !== text) this.coinsEl.textContent = text;
   }
 
   setStats(text: string): void {
